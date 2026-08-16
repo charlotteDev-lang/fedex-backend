@@ -1,0 +1,22 @@
+So lets do the Option B below, as its faster and i can see the UI and learn how to build it from scratch later. But for now, we will start with option B and also build our own fake backend where it can dynamically work with the trackingh frontend and an admin backend can update each tracking stages and also approve or decline new registration. so we can build our own backend for it. So we will do the below;
+
+PATH B: HOST THE BUILD AS-IS (QUICK BUT LIMITED)
+==================================================
+If you just want to see it run locally without rebuilding:
+
+  1. Install a simple static file server:
+     npm install -g serve
+
+  2. From the fedex-track folder, run:
+     serve .
+
+  3. Open http://localhost:3000
+
+  This serves the built files. The tracking functionality will NOT
+  work because it needs a backend API. You'll see the UI but
+  tracking calls will fail.
+
+  To make tracking work, you'd need to:
+    - Set up the backend API (see Path A, Step 5 - I will provide this below for reference)
+    - I think we need to find a way to decompiled the js and have a raw js source that we will customize to ours that will work with our backend, because we will build a backend that will dynamically update the tracking frontend and users login and registration. 
+    

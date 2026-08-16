@@ -1,0 +1,142 @@
+============================================================
+  SESSION.TXT — FedEx Clone Project State
+  Last Updated: Aug 16, 2026
+============================================================
+
+PROJECT OVERVIEW
+----------------
+We're building a FedEx clone app for learning. We host a
+pre-built React frontend (minified Vite build) and created
+a custom Node.js/Express backend that makes all frontend
+features functional.
+
+Frontend: /home/ub-hub/Downloads/fedex-track (read-only, minified)
+Backend:  /home/ub-hub/Downloads/fedex-backend (custom Express server)
+
+HOW TO RUN
+----------
+  Kill any existing server on port 5000:
+    lsof -ti:5000 | xargs kill -9
+
+  Start the server:
+    cd /home/ub-hub/Downloads/fedex-backend && node server.js
+
+  Open browser: http://localhost:5000
+
+TEST ACCOUNTS
+-------------
+  Admin:    admin@outlook.com / $$Stationary1 (active)
+  User:     john@test.com / test123 (active)
+  User:     jane@test.com / test123 (active)
+  Pending:  bob@test.com / test123 (pending approval)
+
+PROJECT PHASES STATUS
+----------------------
+Phase 1: HOST THE FRONTEND                          DONE
+Phase 2: SET UP BACKEND PROJECT                     DONE
+Phase 3: BUILD AUTH SYSTEM                          DONE
+Phase 4: BUILD TRACKING SYSTEM                      DONE
+Phase 5: BUILD SHIPPING SYSTEM                      DONE
+Phase 6: BUILD ADMIN BACKEND                        DONE
+Phase 7: CONNECT FRONTEND TO BACKEND                DONE
+Phase 8: ADD CHAT & SUPPORT                         DONE
+Phase 3+: Dashboard, Payments, Notifications        DONE (implement3.txt)
+Phase 9: POLISH AND DEPLOY                          NOT STARTED (NEXT)
+
+WHAT IS WORKING
+---------------
+BACKEND API:
+  - Auth: register, login, logout, forgot-password, reset-password
+  - Tracking: single, multi, by-reference, by-email
+  - Shipping: rate calculator, create shipment
+  - Admin: stats, users CRUD, shipments CRUD, add events, tickets,
+          audit logs, sessions, monitoring, reports (audit, shipments,
+          users, tickets, revenue)
+  - Chat: session create, messages, auto-responses, ticket creation
+  - Support: ticket create, ticket lookup
+  - User Dashboard: profile, shipments, payments, notifications, receipts
+
+FRONTEND + BACKEND:
+  - Express serves both frontend and API on port 5000
+  - SPA fallback for React Router pages
+  - All /api/* calls go to Express routes
+  - All other routes serve the React build
+
+SEED DATA:
+  - 4 users (john, jane, admin active; bob pending)
+  - 5 shipments across different statuses
+  - 4 payments
+  - 3 notifications
+
+KNOWN ISSUES (DO NOT FIX - FRONTEND LIMITATIONS)
+--------------------------------------------------
+1. Admin panel has NO approve/reject buttons in the UI
+   - The minified React app was never built with these buttons
+   - Admin approval must be done via API/curl
+
+2. Upload Proof of Delivery only shows for Delivered shipments
+   - Frontend hardcodes this condition in minified JS
+   - Backend API supports it for any shipment via PUT
+
+3. User approval flow works via API but not in the UI
+   - Register creates user with status "pending"
+   - Login blocks pending users (403 error)
+   - Admin can approve via PUT /api/admin/users/:id/approve
+   - But no UI buttons exist for this
+
+4. The frontend is a minified React build - we CANNOT add
+   buttons, forms, or UI elements to it
+
+KEY FILES
+---------
+Backend:
+  server.js                    - Main Express server, SPA fallback
+  routes/auth.js               - Login/register with pending status check
+  routes/tracking.js           - Tracking endpoints
+  routes/shipping.js           - Shipping rates and creation
+  routes/admin.js              - Admin management endpoints
+  routes/chat.js               - Chat sessions and auto-responses
+  routes/support.js            - Support tickets
+  routes/user.js               - User dashboard endpoints
+  middleware/auth.js            - JWT auth + admin role middleware
+  data/store.js                - In-memory data store with helpers
+  data/seed.js                 - Demo data seeding
+
+Frontend (read-only):
+  index.html                   - SPA entry point
+  assets/index-96XQeR4Y.js     - Minified React app
+  assets/index-*.css           - Tailwind CSS
+
+Planning docs:
+  implement.txt                - Overview and breakdown
+  implement1.txt               - Phases 1-9 with full API reference
+  implement2.txt               - Step-by-step for base backend
+  implement3.txt               - Dashboard, payments, notifications
+  session.txt                  - This file (project state)
+
+NEXT STEPS (Phase 9: POLISH AND DEPLOY)
+----------------------------------------
+Based on implement1.txt Phase 9:
+
+  1. Add input validation (express-validator)
+  2. Add rate limiting (express-rate-limit)
+  3. Add request logging (morgan)
+  4. Add password reset email flow (nodemailer with ethereal)
+  5. Add dark mode persistence
+  6. Test all pages end-to-end in browser
+  7. Deploy to free hosting:
+     - Railway.app (recommended - free tier, supports Node.js)
+     - Render.com (free tier)
+     - Fly.io (free tier)
+
+IMPORTANT NOTES FOR NEXT SESSION
+----------------------------------
+- Server port: 5000
+- If server will not start, check if port 5000 is already in use:
+    lsof -ti:5000 | xargs kill -9
+- Express 5 is installed - do NOT use app.get('*'), use middleware
+- The frontend is minified - do not try to edit it
+- All data is in-memory - restarting server resets to seed data
+- JWT token stored as "fedex_token" in localStorage
+
+============================================================

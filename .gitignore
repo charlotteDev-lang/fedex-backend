@@ -1,0 +1,4 @@
+node_modules/
+fedex-track/node_modules/
+.env
+*.log

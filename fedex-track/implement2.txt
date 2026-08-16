@@ -1,0 +1,1451 @@
+============================================================
+  IMPLEMENT2.TXT — Phase 2: Backend Project Setup
+============================================================
+
+This file contains EVERY file you need to create for Phase 2.
+Copy each file exactly as shown. Do not skip any.
+
+
+============================================================
+STEP 1: CREATE BACKEND DIRECTORY
+============================================================
+
+Run these commands in terminal:
+
+  mkdir -p /home/ub-hub/Downloads/fedex-backend/routes
+  mkdir -p /home/ub-hub/Downloads/fedex-backend/middleware
+  mkdir -p /home/ub-hub/Downloads/fedex-backend/data
+  cd /home/ub-hub/Downloads/fedex-backend
+
+
+============================================================
+STEP 2: INITIALIZE AND INSTALL DEPENDENCIES
+============================================================
+
+Run these commands inside fedex-backend/:
+
+  npm init -y
+  npm install express cors jsonwebtoken bcryptjs dotenv uuid
+  npm install -D nodemon
+
+What each package does:
+  express       → Web server framework
+  cors          → Allow cross-origin requests (for dev)
+  jsonwebtoken  → Create and verify JWT tokens
+  bcryptjs      → Hash passwords securely
+  dotenv        → Load environment variables from .env
+  uuid          → Generate unique IDs
+  nodemon       → Auto-restart server when files change (dev only)
+
+
+============================================================
+STEP 3: CREATE .env FILE
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/.env
+
+  PORT=5000
+  JWT_SECRET=fedex-clone-secret-key-change-in-production-2026
+  NODE_ENV=development
+
+
+============================================================
+STEP 4: CREATE server.js (MAIN ENTRY POINT)
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/server.js
+
+  require('dotenv').config();
+  const express = require('express');
+  const cors = require('cors');
+  const path = require('path');
+
+  const authRoutes = require('./routes/auth');
+  const trackingRoutes = require('./routes/tracking');
+  const shippingRoutes = require('./routes/shipping');
+  const adminRoutes = require('./routes/admin');
+  const chatRoutes = require('./routes/chat');
+  const supportRoutes = require('./routes/support');
+
+  const { seedData } = require('./data/seed');
+
+  const app = express();
+  const PORT = process.env.PORT || 5000;
+
+  // Seed demo data
+  seedData();
+
+  // Middleware
+  app.use(cors());
+  app.use(express.json({ limit: '10mb' }));
+
+  // API Routes
+  app.use('/api/auth', authRoutes);
+  app.use('/api/tracking', trackingRoutes);
+  app.use('/api/shipping', shippingRoutes);
+  app.use('/api/admin', adminRoutes);
+  app.use('/api/chat', chatRoutes);
+  app.use('/api/support', supportRoutes);
+
+  // Health check
+  app.get('/api/health', (req, res) => {
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  // Serve frontend static files
+  app.use(express.static(path.join(__dirname, '../fedex-track')));
+
+  // SPA fallback — serve index.html for all non-API routes
+  // NOTE: Express 5 changed wildcard routing — use middleware instead of app.get('*')
+  app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api')) {
+      res.sendFile(path.join(__dirname, '../fedex-track/index.html'));
+    } else {
+      next();
+    }
+  });
+
+  // Error handling middleware
+  app.use((err, req, res, next) => {
+    console.error('Server error:', err.message);
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
+  app.listen(PORT, () => {
+    console.log(`FedEx Clone Backend running on http://localhost:${PORT}`);
+    console.log(`Frontend served from: ${path.join(__dirname, '../fedex-track')}`);
+  });
+
+
+============================================================
+STEP 5: CREATE middleware/auth.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/middleware/auth.js
+
+  const jwt = require('jsonwebtoken');
+
+  const JWT_SECRET = process.env.JWT_SECRET || 'fedex-clone-secret-key';
+
+  // Middleware: verify JWT token
+  function authenticate(req, res, next) {
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return res.status(401).json({ error: 'No token provided' });
+    }
+
+    const token = authHeader.split(' ')[1];
+
+    try {
+      const decoded = jwt.verify(token, JWT_SECRET);
+      req.user = decoded;
+      next();
+    } catch (err) {
+      return res.status(401).json({ error: 'Invalid or expired token' });
+    }
+  }
+
+  // Middleware: require admin role
+  function requireAdmin(req, res, next) {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Admin access required' });
+    }
+    next();
+  }
+
+  module.exports = { authenticate, requireAdmin };
+
+
+============================================================
+STEP 6: CREATE data/store.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/data/store.js
+
+  const { v4: uuidv4 } = require('uuid');
+
+  // In-memory data stores
+  const store = {
+    users: [],
+    shipments: [],
+    tickets: [],
+    chatSessions: [],
+    auditLogs: [],
+    loginAttempts: [],
+    sessions: [],
+    passwordResets: []
+  };
+
+  // Helper: find user by ID
+  function findUserById(id) {
+    return store.users.find(u => u.id === id);
+  }
+
+  // Helper: find user by email
+  function findUserByEmail(email) {
+    return store.users.find(u => u.email === email);
+  }
+
+  // Helper: create user
+  function createUser(data) {
+    const user = {
+      id: uuidv4(),
+      firstName: data.firstName,
+      lastName: data.lastName,
+      email: data.email,
+      password: data.password, // already hashed
+      phone: data.phone || '',
+      role: data.role || 'user',
+      status: 'active',
+      createdAt: new Date().toISOString()
+    };
+    store.users.push(user);
+    return user;
+  }
+
+  // Helper: find shipment by tracking number
+  function findShipment(trackingNumber) {
+    return store.shipments.find(s => s.trackingNumber === trackingNumber);
+  }
+
+  // Helper: find shipments by email
+  function findShipmentsByEmail(email) {
+    return store.shipments.filter(s =>
+      s.to.email === email || s.from.email === email
+    );
+  }
+
+  // Helper: create shipment
+  function createShipment(data) {
+    const shipment = {
+      id: uuidv4(),
+      trackingNumber: data.trackingNumber || generateTrackingNumber(),
+      status: data.status || 'Label Created',
+      service: data.service || 'FedEx Express',
+      weight: data.weight || '1 lb',
+      from: data.from || {},
+      to: data.to || {},
+      estimatedDelivery: data.estimatedDelivery || '',
+      history: data.history || [],
+      packageImage: null,
+      proofOfDelivery: null,
+      createdAt: new Date().toISOString()
+    };
+    store.shipments.push(shipment);
+    return shipment;
+  }
+
+  // Helper: generate realistic tracking number
+  function generateTrackingNumber() {
+    let num = '';
+    for (let i = 0; i < 15; i++) {
+      num += Math.floor(Math.random() * 10);
+    }
+    return num;
+  }
+
+  // Helper: add audit log
+  function addAuditLog(action, userId, details) {
+    store.auditLogs.push({
+      id: uuidv4(),
+      action,
+      userId,
+      details,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  module.exports = {
+    store,
+    findUserById,
+    findUserByEmail,
+    createUser,
+    findShipment,
+    findShipmentsByEmail,
+    createShipment,
+    generateTrackingNumber,
+    addAuditLog
+  };
+
+
+============================================================
+STEP 7: CREATE data/seed.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/data/seed.js
+
+  const bcrypt = require('bcryptjs');
+  const { store, createUser, createShipment } = require('./store');
+
+  function seedData() {
+    // Prevent duplicate seeding
+    if (store.users.length > 0) return;
+
+    console.log('Seeding demo data...');
+
+    // Create demo users
+    const hashedPassword = bcrypt.hashSync('test123', 10);
+    const adminPassword = bcrypt.hashSync('admin123', 10);
+
+    createUser({
+      firstName: 'John',
+      lastName: 'Doe',
+      email: 'john@test.com',
+      password: hashedPassword,
+      phone: '555-0101',
+      role: 'user'
+    });
+
+    createUser({
+      firstName: 'Jane',
+      lastName: 'Smith',
+      email: 'jane@test.com',
+      password: hashedPassword,
+      phone: '555-0102',
+      role: 'user'
+    });
+
+    createUser({
+      firstName: 'Admin',
+      lastName: 'User',
+      email: 'admin@test.com',
+      password: adminPassword,
+      phone: '555-0000',
+      role: 'admin'
+    });
+
+    // Create demo shipments
+    createShipment({
+      trackingNumber: '7489234567890',
+      status: 'Delivered',
+      service: 'FedEx Express',
+      weight: '3.2 lbs',
+      from: {
+        street: '123 Shipper Lane',
+        city: 'Memphis',
+        state: 'TN',
+        zip: '38118',
+        email: 'sender@demo.com'
+      },
+      to: {
+        street: '456 Receiver Blvd',
+        city: 'Orlando',
+        state: 'FL',
+        zip: '32801',
+        email: 'john@test.com'
+      },
+      estimatedDelivery: 'Wed, 1/14/26',
+      history: [
+        {
+          timestamp: '2026-01-14T13:15:00',
+          status: 'Delivered',
+          location: 'Orlando, FL',
+          detail: 'Delivered — Left at front door. Signature not required.'
+        },
+        {
+          timestamp: '2026-01-14T08:30:00',
+          status: 'Out for Delivery',
+          location: 'Orlando, FL',
+          detail: 'On FedEx vehicle for delivery'
+        },
+        {
+          timestamp: '2026-01-14T07:00:00',
+          status: 'At local FedEx facility',
+          location: 'Orlando, FL',
+          detail: 'At destination FedEx facility'
+        },
+        {
+          timestamp: '2026-01-13T18:00:00',
+          status: 'In Transit',
+          location: 'Atlanta, GA',
+          detail: 'Departed FedEx location'
+        },
+        {
+          timestamp: '2026-01-13T08:00:00',
+          status: 'In Transit',
+          location: 'Nashville, TN',
+          detail: 'In transit to destination'
+        },
+        {
+          timestamp: '2026-01-12T14:30:00',
+          status: 'Picked Up',
+          location: 'Memphis, TN',
+          detail: 'Picked up by FedEx'
+        },
+        {
+          timestamp: '2026-01-12T09:00:00',
+          status: 'Label Created',
+          location: 'Memphis, TN',
+          detail: 'Shipping label created, FedEx awaiting package'
+        }
+      ]
+    });
+
+    createShipment({
+      trackingNumber: '7489234567891',
+      status: 'In Transit',
+      service: 'FedEx 2Day',
+      weight: '1.5 lbs',
+      from: {
+        street: '789 Warehouse Dr',
+        city: 'Dallas',
+        state: 'TX',
+        zip: '75201',
+        email: 'warehouse@demo.com'
+      },
+      to: {
+        street: '321 Home St',
+        city: 'Austin',
+        state: 'TX',
+        zip: '73301',
+        email: 'john@test.com'
+      },
+      estimatedDelivery: 'Fri, 1/16/26',
+      history: [
+        {
+          timestamp: '2026-01-15T10:00:00',
+          status: 'In Transit',
+          location: 'San Antonio, TX',
+          detail: 'In transit — Estimated arrival Jan 16'
+        },
+        {
+          timestamp: '2026-01-14T16:00:00',
+          status: 'Departed FedEx location',
+          location: 'Dallas, TX',
+          detail: 'Departed FedEx hub'
+        },
+        {
+          timestamp: '2026-01-14T11:00:00',
+          status: 'Picked Up',
+          location: 'Dallas, TX',
+          detail: 'Package picked up'
+        },
+        {
+          timestamp: '2026-01-14T08:30:00',
+          status: 'Label Created',
+          location: 'Dallas, TX',
+          detail: 'Label created'
+        }
+      ]
+    });
+
+    createShipment({
+      trackingNumber: '7489234567892',
+      status: 'Label Created',
+      service: 'FedEx Ground',
+      weight: '8.0 lbs',
+      from: {
+        street: '555 Business Park',
+        city: 'Chicago',
+        state: 'IL',
+        zip: '60601',
+        email: 'business@demo.com'
+      },
+      to: {
+        street: '888 Residence Ave',
+        city: 'New York',
+        state: 'NY',
+        zip: '10001',
+        email: 'jane@test.com'
+      },
+      estimatedDelivery: 'Tue, 1/20/26',
+      history: [
+        {
+          timestamp: '2026-01-15T14:00:00',
+          status: 'Label Created',
+          location: 'Chicago, IL',
+          detail: 'Shipping label created — FedEx has not received the package yet'
+        }
+      ]
+    });
+
+    createShipment({
+      trackingNumber: '7489234567893',
+      status: 'Out for Delivery',
+      service: 'FedEx Express Saver',
+      weight: '0.8 lbs',
+      from: {
+        street: '999 Sender Way',
+        city: 'Los Angeles',
+        state: 'CA',
+        zip: '90001',
+        email: 'la-office@demo.com'
+      },
+      to: {
+        street: '111 Receiver Ct',
+        city: 'San Francisco',
+        state: 'CA',
+        zip: '94102',
+        email: 'jane@test.com'
+      },
+      estimatedDelivery: 'Thu, 1/15/26',
+      history: [
+        {
+          timestamp: '2026-01-15T09:00:00',
+          status: 'Out for Delivery',
+          location: 'San Francisco, CA',
+          detail: 'On vehicle for delivery today'
+        },
+        {
+          timestamp: '2026-01-15T06:00:00',
+          status: 'At local FedEx facility',
+          location: 'San Francisco, CA',
+          detail: 'At local facility — scheduled for delivery today'
+        },
+        {
+          timestamp: '2026-01-14T22:00:00',
+          status: 'In Transit',
+          location: 'Oakland, CA',
+          detail: 'Arrived at FedEx location'
+        },
+        {
+          timestamp: '2026-01-14T08:00:00',
+          status: 'In Transit',
+          location: 'Los Angeles, CA',
+          detail: 'Departed FedEx origin facility'
+        },
+        {
+          timestamp: '2026-01-13T17:00:00',
+          status: 'Picked Up',
+          location: 'Los Angeles, CA',
+          detail: 'Package collected'
+        },
+        {
+          timestamp: '2026-01-13T10:00:00',
+          status: 'Label Created',
+          location: 'Los Angeles, CA',
+          detail: 'Label printed'
+        }
+      ]
+    });
+
+    console.log(`Seeded ${store.users.length} users and ${store.shipments.length} shipments`);
+  }
+
+  module.exports = { seedData };
+
+
+============================================================
+STEP 8: CREATE routes/auth.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/routes/auth.js
+
+  const express = require('express');
+  const bcrypt = require('bcryptjs');
+  const jwt = require('jsonwebtoken');
+  const { findUserById, findUserByEmail, createUser, addAuditLog } = require('../data/store');
+  const { authenticate } = require('../middleware/auth');
+
+  const router = express.Router();
+  const JWT_SECRET = process.env.JWT_SECRET || 'fedex-clone-secret-key';
+
+  // Helper: generate JWT
+  function generateToken(user) {
+    return jwt.sign(
+      { id: user.id, email: user.email, role: user.role },
+      JWT_SECRET,
+      { expiresIn: '24h' }
+    );
+  }
+
+  // POST /api/auth/register
+  router.post('/register', async (req, res) => {
+    try {
+      const { firstName, lastName, email, password, phone } = req.body;
+
+      if (!firstName || !lastName || !email || !password) {
+        return res.status(400).json({ error: 'All fields are required' });
+      }
+
+      if (findUserByEmail(email)) {
+        return res.status(400).json({ error: 'Email already registered' });
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const user = createUser({
+        firstName,
+        lastName,
+        email,
+        password: hashedPassword,
+        phone: phone || ''
+      });
+
+      const token = generateToken(user);
+      addAuditLog('user_registered', user.id, { email });
+
+      // Return user without password
+      const { password: _, ...userWithoutPassword } = user;
+      res.status(201).json({ user: userWithoutPassword, token });
+    } catch (err) {
+      console.error('Register error:', err);
+      res.status(500).json({ error: 'Registration failed' });
+    }
+  });
+
+  // POST /api/auth/login
+  router.post('/login', async (req, res) => {
+    try {
+      const { email, password } = req.body;
+
+      if (!email || !password) {
+        return res.status(400).json({ error: 'Email and password are required' });
+      }
+
+      const user = findUserByEmail(email);
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+
+      const isValidPassword = await bcrypt.compare(password, user.password);
+      if (!isValidPassword) {
+        addAuditLog('login_failed', user.id, { email, reason: 'wrong_password' });
+        return res.status(401).json({ error: 'Invalid email or password' });
+      }
+
+      if (user.status !== 'active') {
+        return res.status(403).json({ error: 'Account is disabled' });
+      }
+
+      const token = generateToken(user);
+      addAuditLog('login_success', user.id, { email });
+
+      const { password: _, ...userWithoutPassword } = user;
+      res.json({ user: userWithoutPassword, token });
+    } catch (err) {
+      console.error('Login error:', err);
+      res.status(500).json({ error: 'Login failed' });
+    }
+  });
+
+  // GET /api/auth/me
+  router.get('/me', authenticate, (req, res) => {
+    const user = findUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const { password: _, ...userWithoutPassword } = user;
+    res.json({ user: userWithoutPassword });
+  });
+
+  // POST /api/auth/logout
+  router.post('/logout', authenticate, (req, res) => {
+    addAuditLog('logout', req.user.id, { email: req.user.email });
+    res.json({ message: 'Logged out successfully' });
+  });
+
+  // POST /api/auth/forgot-password
+  router.post('/forgot-password', (req, res) => {
+    const { email } = req.body;
+    // In real app, send email with reset link
+    // For demo, just acknowledge the request
+    res.json({ message: 'If an account exists with that email, a reset link has been sent' });
+  });
+
+  // POST /api/auth/reset-password
+  router.post('/reset-password', (req, res) => {
+    const { token, newPassword } = req.body;
+    // In real app, verify token and update password
+    // For demo, just acknowledge
+    res.json({ message: 'Password reset successful' });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 9: CREATE routes/tracking.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/routes/tracking.js
+
+  const express = require('express');
+  const { store, findShipment, findShipmentsByEmail } = require('../data/store');
+
+  const router = express.Router();
+
+  // GET /api/tracking/:trackingNumber
+  router.get('/:trackingNumber', (req, res) => {
+    const { trackingNumber } = req.params;
+    const shipment = findShipment(trackingNumber);
+
+    if (!shipment) {
+      return res.status(404).json({ error: 'Tracking number not found' });
+    }
+
+    // Format history for frontend
+    const history = shipment.history.map(h => ({
+      timestamp: h.timestamp,
+      status: h.status,
+      location: h.location,
+      detail: h.detail,
+      date: new Date(h.timestamp).toLocaleDateString('en-US', {
+        weekday: 'long', month: 'numeric', day: 'numeric', year: '2-digit'
+      }),
+      time: new Date(h.timestamp).toLocaleTimeString('en-US', {
+        hour: 'numeric', minute: '2-digit', hour12: true
+      })
+    }));
+
+    res.json({
+      trackingNumber: shipment.trackingNumber,
+      status: shipment.status,
+      service: shipment.service,
+      weight: shipment.weight,
+      from: shipment.from,
+      to: shipment.to,
+      estimatedDelivery: shipment.estimatedDelivery,
+      history,
+      packageImage: shipment.packageImage,
+      proofOfDelivery: shipment.proofOfDelivery
+    });
+  });
+
+  // POST /api/tracking/multi
+  router.post('/multi', (req, res) => {
+    const { trackingNumbers } = req.body;
+
+    if (!trackingNumbers || !Array.isArray(trackingNumbers)) {
+      return res.status(400).json({ error: 'trackingNumbers array is required' });
+    }
+
+    const results = trackingNumbers.map(num => {
+      const shipment = findShipment(num);
+      if (!shipment) {
+        return { trackingNumber: num, error: 'Not found' };
+      }
+      return {
+        trackingNumber: shipment.trackingNumber,
+        status: shipment.status,
+        service: shipment.service,
+        estimatedDelivery: shipment.estimatedDelivery
+      };
+    });
+
+    res.json({ results });
+  });
+
+  // POST /api/tracking/by-reference
+  router.post('/by-reference', (req, res) => {
+    const { referenceNumber, fromZip, toZip } = req.body;
+
+    // Search shipments matching reference (treat referenceNumber as trackingNumber for demo)
+    let results = store.shipments.filter(s => {
+      let match = true;
+      if (fromZip && s.from.zip !== fromZip) match = false;
+      if (toZip && s.to.zip !== toZip) match = false;
+      return match;
+    });
+
+    // If referenceNumber provided, try to match it
+    if (referenceNumber) {
+      const exactMatch = findShipment(referenceNumber);
+      if (exactMatch) {
+        results = [exactMatch];
+      }
+    }
+
+    if (results.length === 0) {
+      return res.status(404).json({ error: 'No shipments found matching reference' });
+    }
+
+    res.json({
+      results: results.map(s => ({
+        trackingNumber: s.trackingNumber,
+        status: s.status,
+        service: s.service
+      }))
+    });
+  });
+
+  // POST /api/tracking/by-email
+  router.post('/by-email', (req, res) => {
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+
+    const shipments = findShipmentsByEmail(email);
+
+    if (shipments.length === 0) {
+      return res.status(404).json({ error: 'No shipments found for this email' });
+    }
+
+    res.json({
+      results: shipments.map(s => ({
+        trackingNumber: s.trackingNumber,
+        status: s.status,
+        service: s.service,
+        estimatedDelivery: s.estimatedDelivery,
+        from: `${s.from.city}, ${s.from.state}`,
+        to: `${s.to.city}, ${s.to.state}`
+      }))
+    });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 10: CREATE routes/shipping.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/routes/shipping.js
+
+  const express = require('express');
+  const { createShipment, generateTrackingNumber } = require('../data/store');
+
+  const router = express.Router();
+
+  // POST /api/shipping/rates
+  router.post('/rates', (req, res) => {
+    const { fromZip, toZip, weight, service } = req.body;
+
+    if (!fromZip || !toZip) {
+      return res.status(400).json({ error: 'fromZip and toZip are required' });
+    }
+
+    // Simple rate calculation (mock)
+    const weightNum = parseFloat(weight) || 1;
+    const baseDistance = Math.abs(parseInt(fromZip) - parseInt(toZip)) || 500;
+
+    const rates = [
+      {
+        service: 'FedEx Ground',
+        price: (5.99 + (baseDistance * 0.003) + (weightNum * 0.50)).toFixed(2),
+        deliveryDays: '5-7 business days'
+      },
+      {
+        service: 'FedEx Express Saver',
+        price: (12.99 + (baseDistance * 0.005) + (weightNum * 0.75)).toFixed(2),
+        deliveryDays: '3 business days'
+      },
+      {
+        service: 'FedEx 2Day',
+        price: (18.99 + (baseDistance * 0.007) + (weightNum * 1.00)).toFixed(2),
+        deliveryDays: '2 business days'
+      },
+      {
+        service: 'FedEx Standard Overnight',
+        price: (29.99 + (baseDistance * 0.010) + (weightNum * 1.50)).toFixed(2),
+        deliveryDays: 'Next business day by 3:00 PM'
+      },
+      {
+        service: 'FedEx Priority Overnight',
+        price: (39.99 + (baseDistance * 0.012) + (weightNum * 2.00)).toFixed(2),
+        deliveryDays: 'Next business day by 10:30 AM'
+      },
+      {
+        service: 'FedEx First Overnight',
+        price: (59.99 + (baseDistance * 0.015) + (weightNum * 2.50)).toFixed(2),
+        deliveryDays: 'Next business day by 8:00 AM'
+      }
+    ];
+
+    // Flat rate options
+    const flatRates = [
+      { service: 'FedEx One Rate - Small Envelope', price: '9.50', deliveryDays: '1-3 business days' },
+      { service: 'FedEx One Rate - Medium Box', price: '12.35', deliveryDays: '1-3 business days' },
+      { service: 'FedEx One Rate - Large Box', price: '16.80', deliveryDays: '1-3 business days' },
+      { service: 'FedEx One Rate - Extra Large Box', price: '24.55', deliveryDays: '1-3 business days' }
+    ];
+
+    res.json({ rates: [...rates, ...flatRates] });
+  });
+
+  // POST /api/shipping/create
+  router.post('/create', (req, res) => {
+    const { from, to, weight, service } = req.body;
+
+    if (!from || !to) {
+      return res.status(400).json({ error: 'from and to addresses are required' });
+    }
+
+    const trackingNumber = generateTrackingNumber();
+    const now = new Date();
+    const estimatedDelivery = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
+
+    const shipment = createShipment({
+      trackingNumber,
+      status: 'Label Created',
+      service: service || 'FedEx Express',
+      weight: weight ? `${weight} lbs` : '1 lb',
+      from: { ...from, email: from.email || '' },
+      to: { ...to, email: to.email || '' },
+      estimatedDelivery: estimatedDelivery.toLocaleDateString('en-US', {
+        weekday: 'short', month: 'numeric', day: 'numeric', year: '2-digit'
+      }),
+      history: [
+        {
+          timestamp: now.toISOString(),
+          status: 'Label Created',
+          location: `${from.city}, ${from.state}`,
+          detail: 'Shipping label created — FedEx has not received the package yet'
+        }
+      ]
+    });
+
+    res.status(201).json({
+      shipment: {
+        trackingNumber: shipment.trackingNumber,
+        status: shipment.status,
+        service: shipment.service,
+        estimatedDelivery: shipment.estimatedDelivery
+      },
+      trackingNumber: shipment.trackingNumber
+    });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 11: CREATE routes/admin.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/routes/admin.js
+
+  const express = require('express');
+  const { store, findShipment, addAuditLog } = require('../data/store');
+  const { authenticate, requireAdmin } = require('../middleware/auth');
+
+  const router = express.Router();
+
+  // All admin routes require auth + admin role
+  router.use(authenticate, requireAdmin);
+
+  // GET /api/admin/stats
+  router.get('/stats', (req, res) => {
+    res.json({
+      totalUsers: store.users.length,
+      totalShipments: store.shipments.length,
+      totalTickets: store.tickets.length,
+      totalAuditLogs: store.auditLogs.length,
+      activeSessions: store.sessions.filter(s => s.status === 'active').length,
+      recentLogins: store.loginAttempts.filter(a =>
+        new Date(a.timestamp) > new Date(Date.now() - 24 * 60 * 60 * 1000)
+      ).length
+    });
+  });
+
+  // GET /api/admin/users
+  router.get('/users', (req, res) => {
+    const users = store.users.map(({ password, ...user }) => user);
+    res.json({ users });
+  });
+
+  // PUT /api/admin/users/:id
+  router.put('/users/:id', (req, res) => {
+    const user = store.users.find(u => u.id === req.params.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const { role, status } = req.body;
+    if (role) user.role = role;
+    if (status) user.status = status;
+
+    addAuditLog('user_updated', req.user.id, { targetUserId: user.id, changes: req.body });
+
+    const { password: _, ...userWithoutPassword } = user;
+    res.json({ user: userWithoutPassword });
+  });
+
+  // DELETE /api/admin/users/:id
+  router.delete('/users/:id', (req, res) => {
+    const index = store.users.findIndex(u => u.id === req.params.id);
+    if (index === -1) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const deleted = store.users.splice(index, 1)[0];
+    addAuditLog('user_deleted', req.user.id, { deletedUserId: deleted.id, email: deleted.email });
+
+    res.json({ message: 'User deleted' });
+  });
+
+  // GET /api/admin/shipments
+  router.get('/shipments', (req, res) => {
+    res.json({ shipments: store.shipments });
+  });
+
+  // POST /api/admin/shipments
+  router.post('/shipments', (req, res) => {
+    const { trackingNumber, status, service, weight, from, to } = req.body;
+
+    const shipment = require('../data/store').createShipment({
+      trackingNumber,
+      status: status || 'Label Created',
+      service: service || 'FedEx Express',
+      weight: weight || '1 lb',
+      from: from || {},
+      to: to || {},
+      history: [{
+        timestamp: new Date().toISOString(),
+        status: status || 'Label Created',
+        location: from ? `${from.city}, ${from.state}` : 'Unknown',
+        detail: 'Shipment created by admin'
+      }]
+    });
+
+    addAuditLog('shipment_created', req.user.id, { trackingNumber: shipment.trackingNumber });
+
+    res.status(201).json({ shipment });
+  });
+
+  // PUT /api/admin/shipments/:trackingNumber/events
+  router.put('/shipments/:trackingNumber/events', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+
+    const { status, location, detail, errorType } = req.body;
+
+    const newEvent = {
+      timestamp: new Date().toISOString(),
+      status,
+      location: location || '',
+      detail: detail || '',
+      isError: errorType ? true : false,
+      errorType: errorType || undefined
+    };
+
+    shipment.history.push(newEvent);
+    shipment.status = status;
+
+    addAuditLog('tracking_event_added', req.user.id, {
+      trackingNumber: shipment.trackingNumber,
+      status,
+      location
+    });
+
+    res.json({ shipment });
+  });
+
+  // PUT /api/admin/shipments/:trackingNumber/package-image
+  router.put('/shipments/:trackingNumber/package-image', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+
+    const { image } = req.body;
+    shipment.packageImage = image;
+
+    addAuditLog('package_image_uploaded', req.user.id, { trackingNumber: shipment.trackingNumber });
+
+    res.json({ shipment });
+  });
+
+  // PUT /api/admin/shipments/:trackingNumber/proof-of-delivery
+  router.put('/shipments/:trackingNumber/proof-of-delivery', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+
+    const { image } = req.body;
+    shipment.proofOfDelivery = image;
+
+    addAuditLog('proof_of_delivery_uploaded', req.user.id, { trackingNumber: shipment.trackingNumber });
+
+    res.json({ shipment });
+  });
+
+  // DELETE /api/admin/shipments/:trackingNumber
+  router.delete('/shipments/:trackingNumber', (req, res) => {
+    const index = store.shipments.findIndex(s => s.trackingNumber === req.params.trackingNumber);
+    if (index === -1) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+
+    const deleted = store.shipments.splice(index, 1)[0];
+    addAuditLog('shipment_deleted', req.user.id, { trackingNumber: deleted.trackingNumber });
+
+    res.json({ message: 'Shipment deleted' });
+  });
+
+  // GET /api/admin/tickets
+  router.get('/tickets', (req, res) => {
+    res.json({ tickets: store.tickets });
+  });
+
+  // PUT /api/admin/tickets/:id
+  router.put('/tickets/:id', (req, res) => {
+    const ticket = store.tickets.find(t => t.id === req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found' });
+    }
+
+    const { status, response } = req.body;
+    if (status) ticket.status = status;
+    if (response) {
+      ticket.responses = ticket.responses || [];
+      ticket.responses.push({
+        message: response,
+        respondedBy: req.user.id,
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    addAuditLog('ticket_updated', req.user.id, { ticketId: ticket.id });
+
+    res.json({ ticket });
+  });
+
+  // GET /api/admin/audit-logs
+  router.get('/audit-logs', (req, res) => {
+    res.json({ logs: store.auditLogs });
+  });
+
+  // DELETE /api/admin/audit-logs/clear
+  router.delete('/audit-logs/clear', (req, res) => {
+    store.auditLogs = [];
+    res.json({ message: 'Audit logs cleared' });
+  });
+
+  // GET /api/admin/sessions
+  router.get('/sessions', (req, res) => {
+    res.json({ sessions: store.sessions });
+  });
+
+  // GET /api/admin/login-attempts
+  router.get('/login-attempts', (req, res) => {
+    res.json({ attempts: store.loginAttempts });
+  });
+
+  // GET /api/admin/monitoring
+  router.get('/monitoring', (req, res) => {
+    res.json({
+      uptime: process.uptime(),
+      memoryUsage: process.memoryUsage(),
+      nodeVersion: process.version,
+      environment: process.env.NODE_ENV || 'development'
+    });
+  });
+
+  // GET /api/admin/reports/audit
+  router.get('/reports/audit', (req, res) => {
+    res.json({
+      report: 'audit',
+      totalLogs: store.auditLogs.length,
+      logs: store.auditLogs.slice(-100) // last 100
+    });
+  });
+
+  // GET /api/admin/reports/shipments
+  router.get('/reports/shipments', (req, res) => {
+    res.json({
+      report: 'shipments',
+      total: store.shipments.length,
+      byStatus: store.shipments.reduce((acc, s) => {
+        acc[s.status] = (acc[s.status] || 0) + 1;
+        return acc;
+      }, {})
+    });
+  });
+
+  // GET /api/admin/reports/users
+  router.get('/reports/users', (req, res) => {
+    res.json({
+      report: 'users',
+      total: store.users.length,
+      byRole: store.users.reduce((acc, u) => {
+        acc[u.role] = (acc[u.role] || 0) + 1;
+        return acc;
+      }, {})
+    });
+  });
+
+  // GET /api/admin/reports/tickets
+  router.get('/reports/tickets', (req, res) => {
+    res.json({
+      report: 'tickets',
+      total: store.tickets.length
+    });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 12: CREATE routes/chat.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/routes/chat.js
+
+  const express = require('express');
+  const { v4: uuidv4 } = require('uuid');
+  const { store } = require('../data/store');
+
+  const router = express.Router();
+
+  // POST /api/chat/session
+  router.post('/session', (req, res) => {
+    const sessionId = 'chat_' + uuidv4().slice(0, 8);
+    const session = {
+      id: sessionId,
+      status: 'active',
+      messages: [
+        {
+          id: 'welcome',
+          text: 'Hello! Welcome to FedEx Support. How can I help you today?',
+          sender: 'support',
+          timestamp: new Date().toISOString()
+        }
+      ],
+      createdAt: new Date().toISOString()
+    };
+
+    store.chatSessions.push(session);
+
+    res.json({
+      sessionId: session.id,
+      messages: session.messages
+    });
+  });
+
+  // GET /api/chat/session/:sessionId
+  router.get('/session/:sessionId', (req, res) => {
+    const session = store.chatSessions.find(s => s.id === req.params.sessionId);
+    if (!session) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    res.json({ session });
+  });
+
+  // POST /api/chat/session/:sessionId/message
+  router.post('/session/:sessionId/message', (req, res) => {
+    const session = store.chatSessions.find(s => s.id === req.params.sessionId);
+    if (!session) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+
+    const { message } = req.body;
+
+    const userMessage = {
+      id: 'msg_' + uuidv4().slice(0, 8),
+      text: message,
+      sender: 'user',
+      timestamp: new Date().toISOString()
+    };
+
+    session.messages.push(userMessage);
+
+    // Auto-response (simple keyword matching)
+    let responseText = 'Thank you for your message. A support representative will assist you shortly.';
+    const lowerMsg = message.toLowerCase();
+
+    if (lowerMsg.includes('track')) {
+      responseText = 'To track your package, please go to the Tracking page and enter your tracking number. You can find it on your shipping receipt or confirmation email.';
+    } else if (lowerMsg.includes('ship')) {
+      responseText = 'To ship a package, visit our Shipping page. You can get rates, create labels, and schedule pickups all in one place.';
+    } else if (lowerMsg.includes('rate') || lowerMsg.includes('price') || lowerMsg.includes('cost')) {
+      responseText = 'You can get shipping rates on our Rate Calculator page. Enter your origin and destination ZIP codes to see available services and prices.';
+    } else if (lowerMsg.includes('account') || lowerMsg.includes('login') || lowerMsg.includes('sign')) {
+      responseText = 'You can create a free account or log in from the top-right corner of any page. An account lets you track packages, manage shipments, and access your shipping history.';
+    } else if (lowerMsg.includes('help')) {
+      responseText = 'I can help with tracking, shipping rates, account questions, and more. What would you like to know?';
+    }
+
+    const supportMessage = {
+      id: 'msg_' + uuidv4().slice(0, 8),
+      text: responseText,
+      sender: 'support',
+      timestamp: new Date().toISOString()
+    };
+
+    session.messages.push(supportMessage);
+
+    res.json({ userMessage, supportMessage });
+  });
+
+  // POST /api/chat/session/:sessionId/ticket
+  router.post('/session/:sessionId/ticket', (req, res) => {
+    const { name, email, subject } = req.body;
+    const ticketId = 'TKT-' + uuidv4().slice(0, 8).toUpperCase();
+
+    const ticket = {
+      id: ticketId,
+      sessionId: req.params.sessionId,
+      name: name || 'Anonymous',
+      email: email || '',
+      subject: subject || 'Support Request',
+      status: 'open',
+      createdAt: new Date().toISOString(),
+      responses: []
+    };
+
+    store.tickets.push(ticket);
+
+    res.json({ ticketId });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 13: CREATE routes/support.js
+============================================================
+
+File: /home/ub-hub/Downloads/fedex-backend/routes/support.js
+
+  const express = require('express');
+  const { v4: uuidv4 } = require('uuid');
+  const { store } = require('../data/store');
+
+  const router = express.Router();
+
+  // POST /api/support/ticket
+  router.post('/ticket', (req, res) => {
+    const { name, email, subject, message } = req.body;
+
+    if (!name || !email) {
+      return res.status(400).json({ error: 'Name and email are required' });
+    }
+
+    const ticketId = 'TKT-' + uuidv4().slice(0, 8).toUpperCase();
+
+    const ticket = {
+      id: ticketId,
+      name,
+      email,
+      subject: subject || 'Support Request',
+      message: message || '',
+      status: 'open',
+      createdAt: new Date().toISOString(),
+      responses: []
+    };
+
+    store.tickets.push(ticket);
+
+    res.status(201).json({ ticketId, ticket });
+  });
+
+  // GET /api/support/ticket/:id
+  router.get('/ticket/:id', (req, res) => {
+    const ticket = store.tickets.find(t => t.id === req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found' });
+    }
+
+    res.json({ ticket });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 14: UPDATE package.json SCRIPTS
+============================================================
+
+Edit your package.json to add these scripts:
+
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  }
+
+
+============================================================
+STEP 15: TEST THE BACKEND
+============================================================
+
+Run the server:
+
+  cd /home/ub-hub/Downloads/fedex-backend
+  node server.js
+
+You should see:
+  Seeding demo data...
+  Seeded 3 users and 4 shipments
+  FedEx Clone Backend running on http://localhost:5000
+  Frontend served from: /home/ub-hub/Downloads/fedex-track
+
+Now test with curl:
+
+  # Health check
+  curl http://localhost:5000/api/health
+  → {"status":"ok","timestamp":"2026-08-15T..."}
+
+  # Register
+  curl -X POST http://localhost:5000/api/auth/register \
+    -H "Content-Type: application/json" \
+    -d '{"firstName":"Test","lastName":"User","email":"test@test.com","password":"pass123"}'
+  → {"user":{...},"token":"eyJ..."}
+
+  # Login as demo user
+  curl -X POST http://localhost:5000/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"john@test.com","password":"test123"}'
+  → {"user":{"firstName":"John",...},"token":"eyJ..."}
+
+  # Track demo package
+  curl http://localhost:5000/api/tracking/7489234567890
+  → Full tracking info with 7 history events
+
+  # Get shipping rates
+  curl -X POST http://localhost:5000/api/shipping/rates \
+    -H "Content-Type: application/json" \
+    -d '{"fromZip":"30301","toZip":"32801","weight":"5"}'
+  → Array of rates with prices
+
+
+============================================================
+STEP 16: TEST FRONTEND + BACKEND TOGETHER
+============================================================
+
+Since server.js serves the frontend AND the API on port 5000:
+
+  1. Open http://localhost:5000 in your browser
+  2. You should see the FedEx UI (same as before)
+  3. Try registering a new account
+  4. Try logging in with john@test.com / test123
+  5. Try tracking number 7489234567890
+  6. Try the shipping rate calculator
+
+If tracking works and shows the timeline — Phase 2 is complete!
+
+
+============================================================
+TROUBLESHOOTING
+============================================================
+
+Problem: "Cannot find module './routes/auth'"
+  → Make sure you created the routes/ folder and all route files
+  → Check spelling: routes/auth.js not routes/Auth.js
+
+Problem: "Cannot find module './data/store'"
+  → Make sure you created data/ folder and store.js
+  → Run: ls /home/ub-hub/Downloads/fedex-backend/data/
+
+Problem: "Missing parameter name at index 1: *"
+  → This is an Express 5 breaking change — app.get('*', ...) no longer works
+  → Use the middleware pattern shown in server.js instead:
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && !req.path.startsWith('/api')) {
+        res.sendFile(path.join(__dirname, '../fedex-track/index.html'));
+      } else {
+        next();
+      }
+    });
+
+Problem: Port 5000 already in use
+  → Kill existing process: lsof -ti:5000 | xargs kill -9
+  → Or change PORT in .env to 5001
+
+Problem: Frontend shows but API calls fail
+  → Make sure server.js static middleware is AFTER api routes
+  → Check browser console for 404 errors on /api/* calls
+
+Problem: Tracking shows "not found"
+  → Make sure seed data loaded (check server console output)
+  → Verify tracking number: curl http://localhost:5000/api/tracking/7489234567890
+
+
+============================================================

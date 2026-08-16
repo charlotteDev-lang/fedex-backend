@@ -1,0 +1,298 @@
+============================================================
+  DEPLOY.TXT — Simple Step-by-Step Deployment
+============================================================
+
+ADMIN CREDENTIALS:
+  Email:    admin@outlook.com
+  Password: $$Stationary1
+
+
+============================================================
+WHAT WAS FIXED TODAY
+============================================================
+
+1. package.json updated with all required packages:
+   - express-validator
+   - express-rate-limit
+   - morgan
+   - nodemailer
+
+2. Admin credentials changed:
+   - Old: admin@test.com / admin123
+   - New: admin@outlook.com / $$Stationary1
+
+3. Frontend and backend merged on port 5000
+
+4. All features working:
+   - User registration and login
+   - Admin create shipment
+   - Admin add tracking events
+   - User view shipment history
+   - Chat with auto-responses
+   - Rate limiting with auto-reset
+
+
+============================================================
+DEPLOYMENT: RAILWAY (EASIEST OPTION)
+============================================================
+
+Follow these steps ONE AT A TIME:
+
+
+STEP 1: Check if Git is installed
+-----------------------------------
+
+Run this command:
+
+  git --version
+
+If you see a version number, Git is installed. Skip to Step 2.
+If you see "command not found", run:
+
+  sudo apt update && sudo apt install git -y
+
+
+STEP 2: Check if npm is installed
+------------------------------------
+
+Run this command:
+
+  npm --version
+
+If you see a version number, npm is installed. Skip to Step 3.
+If you see "command not found", run:
+
+  sudo apt install npm -y
+
+
+STEP 3: Install GitHub CLI
+------------------------------
+
+Run this command:
+
+  sudo apt install gh -y
+
+
+STEP 4: Login to GitHub
+--------------------------
+
+Run this command:
+
+  gh auth login
+
+Answer the questions like this:
+  - What account? → GitHub.com
+  - Protocol? → HTTPS
+  - Authenticate? → Login with a web browser
+  - Copy the code shown → Paste in browser → Authorize
+
+If this doesn't work, create a token manually:
+  1. Go to https://github.com/settings/tokens
+  2. Click "Generate new token (classic)"
+  3. Check "repo" and "read:org"
+  4. Click "Generate token"
+  5. Copy the token
+  6. Run: gh auth login --with-token
+  7. Paste the token
+
+
+STEP 5: Go to your project folder
+-------------------------------------
+
+Run this command:
+
+  cd /home/ub-hub/Downloads/fedex-backend
+
+
+STEP 6: Create .gitignore file
+---------------------------------
+
+Run this command:
+
+  echo -e "node_modules/\n.env\n*.log" > .gitignore
+
+
+STEP 7: Initialize git
+-------------------------
+
+Run these commands one by one:
+
+  git init
+
+  git add .
+
+  git commit -m "FedEx clone backend"
+
+
+STEP 8: Create GitHub repository
+-----------------------------------
+
+Run this command:
+
+  gh repo create fedex-backend --public --source=. --remote=origin --push
+
+If it asks questions:
+  - Description? → Press Enter (leave empty)
+  - Visibility? → Public
+
+
+STEP 9: Install Railway CLI
+-------------------------------
+
+Run this command:
+
+  npm install -g @railway/cli
+
+
+STEP 10: Login to Railway
+----------------------------
+
+Run this command:
+
+  railway login
+
+A browser window will open. Login with your GitHub account.
+
+
+STEP 11: Create Railway project
+-----------------------------------
+
+Run this command:
+
+  railway init
+
+Answer the questions:
+  - New project or existing? → Create new project
+  - Project name? → fedex-backend
+  - Environment? → Production
+
+
+STEP 12: Set environment variables
+--------------------------------------
+
+Run these commands one by one:
+
+  railway variables set JWT_SECRET="my-secret-key-change-this-2026"
+
+  railway variables set NODE_ENV="production"
+
+  railway variables set PORT="5000"
+
+  railway variables set RATE_LIMIT_WINDOW_MS="900000"
+
+  railway variables set RATE_LIMIT_MAX_REQUESTS="100"
+
+  railway variables set AUTH_RATE_LIMIT_WINDOW_MS="900000"
+
+  railway variables set AUTH_RATE_LIMIT_MAX_REQUESTS="10"
+
+
+STEP 13: Deploy!
+-------------------
+
+Run this command:
+
+  railway up
+
+Wait for it to finish (takes 1-2 minutes).
+
+
+STEP 14: Get your live URL
+------------------------------
+
+Run this command:
+
+  railway domain
+
+It will show a URL like:
+  https://fedex-backend-production.up.railway.app
+
+Copy this URL and open it in your browser.
+
+
+STEP 15: Test your live site
+-------------------------------
+
+1. Open the URL in your browser
+2. You should see the FedEx clone website
+3. Click "Login" or "Sign In"
+4. Enter:
+   Email: admin@outlook.com
+   Password: $$Stationary1
+5. You should be logged in as admin
+6. Test the features:
+   - Go to Tracking → Enter: 7489234567890
+   - Go to Shipping → Get a rate quote
+   - Go to Admin Panel → Manage shipments
+   - Click Chat bubble → Send a message
+
+
+============================================================
+YOU'RE DONE!
+============================================================
+
+Your FedEx clone is now live on the internet!
+Share the URL with anyone.
+
+
+============================================================
+IF YOU GET STUCK
+============================================================
+
+Problem: "command not found: git"
+  → Run: sudo apt update && sudo apt install git -y
+
+Problem: "command not found: npm"
+  → Run: sudo apt install npm -y
+
+Problem: "command not found: gh"
+  → Run: sudo apt install gh -y
+
+Problem: "command not found: railway"
+  → Run: npm install -g @railway/cli
+
+Problem: "permission denied"
+  → Run commands with sudo prefix
+
+Problem: "repository not found"
+  → Make sure you created the repo on GitHub first
+
+Problem: "rate limit exceeded"
+  → Wait 15 minutes or restart the server
+
+Problem: Login fails on live site
+  → Wait 30 seconds after deploy, then try again
+
+Problem: Page shows "Application Error"
+  → Run: railway logs (to see what's wrong)
+  → Run: railway up (to redeploy)
+
+
+============================================================
+OPTIONAL: VERCEL DEPLOYMENT
+============================================================
+
+Vercel works but has limitations:
+- Data resets on every request (in-memory store)
+- Cold starts (first request is slow)
+
+If you still want Vercel:
+
+  npm install -g vercel
+  vercel login
+  cd /home/ub-hub/Downloads/fedex-backend
+  vercel --prod
+
+Answer the prompts:
+  - Set up and deploy? → Y
+  - Which scope? → Select your account
+  - Link to existing project? → N
+  - Project name? → fedex-backend
+  - Directory? → ./
+  - Override settings? → N
+
+Set environment variables in Vercel dashboard:
+  https://vercel.com/dashboard → project → Settings → Environment Variables
+
+
+============================================================

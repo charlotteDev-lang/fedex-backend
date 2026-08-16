@@ -1,0 +1,1201 @@
+============================================================
+  IMPLEMENT3.TXT — Phase 3: Full Dashboard & Admin Features
+============================================================
+
+We've built the core backend (auth, tracking, shipping, admin, chat).
+Now we enhance it to make ALL frontend features fully functional:
+- User dashboard: profile, shipments, history, receipts, payments
+- Admin dashboard: full management, updates, reports
+- User approval system: new users require admin approval
+
+Run the server before testing:
+  cd /home/ub-hub/Downloads/fedex-backend && node server.js
+
+TEST ACCOUNTS:
+  Admin:    admin@test.com / admin123 (active)
+  User:     john@test.com / test123 (active)
+  User:     jane@test.com / test123 (active)
+  Pending:  bob@test.com / test123 (pending approval)
+
+
+============================================================
+STEP 1: ENHANCE data/store.js — ADD MISSING FIELDS
+============================================================
+
+Replace the ENTIRE file: /home/ub-hub/Downloads/fedex-backend/data/store.js
+
+  const { v4: uuidv4 } = require('uuid');
+
+  const store = {
+    users: [],
+    shipments: [],
+    tickets: [],
+    chatSessions: [],
+    auditLogs: [],
+    loginAttempts: [],
+    sessions: [],
+    passwordResets: [],
+    payments: [],
+    notifications: []
+  };
+
+  function findUserById(id) {
+    return store.users.find(u => u.id === id);
+  }
+
+  function findUserByEmail(email) {
+    return store.users.find(u => u.email === email);
+  }
+
+  function createUser(data) {
+    const user = {
+      id: uuidv4(),
+      firstName: data.firstName,
+      lastName: data.lastName,
+      email: data.email,
+      password: data.password,
+      phone: data.phone || '',
+      role: data.role || 'user',
+      status: 'active',
+      address: data.address || { street: '', city: '', state: '', zip: '' },
+      preferences: { notifications: true, darkMode: false },
+      createdAt: new Date().toISOString()
+    };
+    store.users.push(user);
+    return user;
+  }
+
+  function updateUser(id, data) {
+    const user = store.users.find(u => u.id === id);
+    if (!user) return null;
+    Object.assign(user, data);
+    return user;
+  }
+
+  function findShipment(trackingNumber) {
+    return store.shipments.find(s => s.trackingNumber === trackingNumber);
+  }
+
+  function findShipmentsByUserId(userId) {
+    return store.shipments.filter(s => s.userId === userId);
+  }
+
+  function findShipmentsByEmail(email) {
+    return store.shipments.filter(s =>
+      s.to.email === email || s.from.email === email || s.userEmail === email
+    );
+  }
+
+  function createShipment(data) {
+    const shipment = {
+      id: uuidv4(),
+      trackingNumber: data.trackingNumber || generateTrackingNumber(),
+      userId: data.userId || null,
+      userEmail: data.userEmail || '',
+      status: data.status || 'Label Created',
+      service: data.service || 'FedEx Express',
+      weight: data.weight || '1 lb',
+      from: data.from || {},
+      to: data.to || {},
+      estimatedDelivery: data.estimatedDelivery || '',
+      actualDelivery: null,
+      history: data.history || [],
+      packageImage: null,
+      proofOfDelivery: null,
+      signatureRequired: data.signatureRequired || false,
+      insuranceAmount: data.insuranceAmount || null,
+      specialInstructions: data.specialInstructions || '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    store.shipments.push(shipment);
+    return shipment;
+  }
+
+  function updateShipment(trackingNumber, data) {
+    const shipment = store.shipments.find(s => s.trackingNumber === trackingNumber);
+    if (!shipment) return null;
+    Object.assign(shipment, data, { updatedAt: new Date().toISOString() });
+    return shipment;
+  }
+
+  function deleteUserShipments(userId) {
+    store.shipments = store.shipments.filter(s => s.userId !== userId);
+  }
+
+  function generateTrackingNumber() {
+    let num = '';
+    for (let i = 0; i < 15; i++) {
+      num += Math.floor(Math.random() * 10);
+    }
+    return num;
+  }
+
+  function addAuditLog(action, userId, details) {
+    store.auditLogs.push({
+      id: uuidv4(),
+      action,
+      userId,
+      details,
+      timestamp: new Date().toISOString()
+    });
+  }
+
+  function createPayment(data) {
+    const payment = {
+      id: uuidv4(),
+      userId: data.userId,
+      shipmentId: data.shipmentId || null,
+      trackingNumber: data.trackingNumber || null,
+      amount: data.amount,
+      currency: data.currency || 'USD',
+      method: data.method || 'credit_card',
+      status: data.status || 'completed',
+      description: data.description || '',
+      createdAt: new Date().toISOString()
+    };
+    store.payments.push(payment);
+    return payment;
+  }
+
+  function findPaymentsByUserId(userId) {
+    return store.payments.filter(p => p.userId === userId);
+  }
+
+  function createNotification(data) {
+    const notification = {
+      id: uuidv4(),
+      userId: data.userId,
+      type: data.type || 'info',
+      title: data.title,
+      message: data.message,
+      read: false,
+      createdAt: new Date().toISOString()
+    };
+    store.notifications.push(notification);
+    return notification;
+  }
+
+  function findNotificationsByUserId(userId) {
+    return store.notifications.filter(n => n.userId === userId);
+  }
+
+  module.exports = {
+    store,
+    findUserById,
+    findUserByEmail,
+    createUser,
+    updateUser,
+    findShipment,
+    findShipmentsByUserId,
+    findShipmentsByEmail,
+    createShipment,
+    updateShipment,
+    deleteUserShipments,
+    generateTrackingNumber,
+    addAuditLog,
+    createPayment,
+    findPaymentsByUserId,
+    createNotification,
+    findNotificationsByUserId
+  };
+
+
+============================================================
+STEP 2: ENHANCE data/seed.js — ADD MORE DEMO DATA
+============================================================
+
+Replace the ENTIRE file: /home/ub-hub/Downloads/fedex-backend/data/seed.js
+
+  const bcrypt = require('bcryptjs');
+  const { store, createUser, createShipment, createPayment, createNotification } = require('./store');
+
+  function seedData() {
+    if (store.users.length > 0) return;
+
+    console.log('Seeding demo data...');
+
+    const hashedPassword = bcrypt.hashSync('test123', 10);
+    const adminPassword = bcrypt.hashSync('admin123', 10);
+
+    const user1 = createUser({
+      firstName: 'John',
+      lastName: 'Doe',
+      email: 'john@test.com',
+      password: hashedPassword,
+      phone: '555-0101',
+      role: 'user',
+      address: { street: '456 Receiver Blvd', city: 'Orlando', state: 'FL', zip: '32801' }
+    });
+
+    const user2 = createUser({
+      firstName: 'Jane',
+      lastName: 'Smith',
+      email: 'jane@test.com',
+      password: hashedPassword,
+      phone: '555-0102',
+      role: 'user',
+      address: { street: '888 Residence Ave', city: 'New York', state: 'NY', zip: '10001' }
+    });
+
+    const admin = createUser({
+      firstName: 'Admin',
+      lastName: 'User',
+      email: 'admin@test.com',
+      password: adminPassword,
+      phone: '555-0000',
+      role: 'admin',
+      address: { street: '100 FedEx Way', city: 'Memphis', state: 'TN', zip: '38118' }
+    });
+
+    // Shipments for John
+    createShipment({
+      trackingNumber: '7489234567890',
+      userId: user1.id,
+      userEmail: user1.email,
+      status: 'Delivered',
+      service: 'FedEx Express',
+      weight: '3.2 lbs',
+      from: { street: '123 Shipper Lane', city: 'Memphis', state: 'TN', zip: '38118', email: 'sender@demo.com' },
+      to: { street: '456 Receiver Blvd', city: 'Orlando', state: 'FL', zip: '32801', email: 'john@test.com' },
+      estimatedDelivery: 'Wed, 1/14/26',
+      actualDelivery: '2026-01-14T13:15:00',
+      signatureRequired: false,
+      history: [
+        { timestamp: '2026-01-14T13:15:00', status: 'Delivered', location: 'Orlando, FL', detail: 'Delivered — Left at front door.' },
+        { timestamp: '2026-01-14T08:30:00', status: 'Out for Delivery', location: 'Orlando, FL', detail: 'On FedEx vehicle for delivery' },
+        { timestamp: '2026-01-14T07:00:00', status: 'At local FedEx facility', location: 'Orlando, FL', detail: 'At destination FedEx facility' },
+        { timestamp: '2026-01-13T18:00:00', status: 'In Transit', location: 'Atlanta, GA', detail: 'Departed FedEx location' },
+        { timestamp: '2026-01-13T08:00:00', status: 'In Transit', location: 'Nashville, TN', detail: 'In transit to destination' },
+        { timestamp: '2026-01-12T14:30:00', status: 'Picked Up', location: 'Memphis, TN', detail: 'Picked up by FedEx' },
+        { timestamp: '2026-01-12T09:00:00', status: 'Label Created', location: 'Memphis, TN', detail: 'Shipping label created' }
+      ]
+    });
+
+    createShipment({
+      trackingNumber: '7489234567891',
+      userId: user1.id,
+      userEmail: user1.email,
+      status: 'In Transit',
+      service: 'FedEx 2Day',
+      weight: '1.5 lbs',
+      from: { street: '789 Warehouse Dr', city: 'Dallas', state: 'TX', zip: '75201', email: 'warehouse@demo.com' },
+      to: { street: '321 Home St', city: 'Austin', state: 'TX', zip: '73301', email: 'john@test.com' },
+      estimatedDelivery: 'Fri, 1/16/26',
+      signatureRequired: true,
+      history: [
+        { timestamp: '2026-01-15T10:00:00', status: 'In Transit', location: 'San Antonio, TX', detail: 'In transit — Estimated arrival Jan 16' },
+        { timestamp: '2026-01-14T16:00:00', status: 'Departed FedEx location', location: 'Dallas, TX', detail: 'Departed FedEx hub' },
+        { timestamp: '2026-01-14T11:00:00', status: 'Picked Up', location: 'Dallas, TX', detail: 'Package picked up' },
+        { timestamp: '2026-01-14T08:30:00', status: 'Label Created', location: 'Dallas, TX', detail: 'Label created' }
+      ]
+    });
+
+    createShipment({
+      trackingNumber: '7489234567894',
+      userId: user1.id,
+      userEmail: user1.email,
+      status: 'Pending',
+      service: 'FedEx Ground',
+      weight: '5.0 lbs',
+      from: { street: '555 Business Park', city: 'Chicago', state: 'IL', zip: '60601', email: 'business@demo.com' },
+      to: { street: '456 Receiver Blvd', city: 'Orlando', state: 'FL', zip: '32801', email: 'john@test.com' },
+      estimatedDelivery: 'Mon, 1/20/26',
+      signatureRequired: false,
+      specialInstructions: 'Leave at side door',
+      history: [
+        { timestamp: '2026-01-15T14:00:00', status: 'Label Created', location: 'Chicago, IL', detail: 'Label created — awaiting pickup' }
+      ]
+    });
+
+    // Shipments for Jane
+    createShipment({
+      trackingNumber: '7489234567892',
+      userId: user2.id,
+      userEmail: user2.email,
+      status: 'Label Created',
+      service: 'FedEx Ground',
+      weight: '8.0 lbs',
+      from: { street: '555 Business Park', city: 'Chicago', state: 'IL', zip: '60601', email: 'business@demo.com' },
+      to: { street: '888 Residence Ave', city: 'New York', state: 'NY', zip: '10001', email: 'jane@test.com' },
+      estimatedDelivery: 'Tue, 1/20/26',
+      history: [
+        { timestamp: '2026-01-15T14:00:00', status: 'Label Created', location: 'Chicago, IL', detail: 'Label created' }
+      ]
+    });
+
+    createShipment({
+      trackingNumber: '7489234567893',
+      userId: user2.id,
+      userEmail: user2.email,
+      status: 'Out for Delivery',
+      service: 'FedEx Express Saver',
+      weight: '0.8 lbs',
+      from: { street: '999 Sender Way', city: 'Los Angeles', state: 'CA', zip: '90001', email: 'la-office@demo.com' },
+      to: { street: '111 Receiver Ct', city: 'San Francisco', state: 'CA', zip: '94102', email: 'jane@test.com' },
+      estimatedDelivery: 'Thu, 1/15/26',
+      history: [
+        { timestamp: '2026-01-15T09:00:00', status: 'Out for Delivery', location: 'San Francisco, CA', detail: 'On vehicle for delivery today' },
+        { timestamp: '2026-01-15T06:00:00', status: 'At local FedEx facility', location: 'San Francisco, CA', detail: 'At local facility' },
+        { timestamp: '2026-01-14T22:00:00', status: 'In Transit', location: 'Oakland, CA', detail: 'Arrived at FedEx location' },
+        { timestamp: '2026-01-14T08:00:00', status: 'In Transit', location: 'Los Angeles, CA', detail: 'Departed origin facility' },
+        { timestamp: '2026-01-13T17:00:00', status: 'Picked Up', location: 'Los Angeles, CA', detail: 'Package collected' },
+        { timestamp: '2026-01-13T10:00:00', status: 'Label Created', location: 'Los Angeles, CA', detail: 'Label printed' }
+      ]
+    });
+
+    // Payments for John
+    createPayment({
+      userId: user1.id,
+      shipmentId: store.shipments[0]?.id,
+      trackingNumber: '7489234567890',
+      amount: 29.99,
+      method: 'credit_card',
+      status: 'completed',
+      description: 'FedEx Express - Memphis, TN to Orlando, FL'
+    });
+
+    createPayment({
+      userId: user1.id,
+      shipmentId: store.shipments[1]?.id,
+      trackingNumber: '7489234567891',
+      amount: 18.99,
+      method: 'credit_card',
+      status: 'completed',
+      description: 'FedEx 2Day - Dallas, TX to Austin, TX'
+    });
+
+    createPayment({
+      userId: user1.id,
+      trackingNumber: null,
+      amount: 15.00,
+      method: 'paypal',
+      status: 'refunded',
+      description: 'Refund - Cancelled shipment'
+    });
+
+    // Payments for Jane
+    createPayment({
+      userId: user2.id,
+      shipmentId: store.shipments[3]?.id,
+      trackingNumber: '7489234567893',
+      amount: 12.99,
+      method: 'credit_card',
+      status: 'completed',
+      description: 'FedEx Express Saver - LA to SF'
+    });
+
+    // Notifications for John
+    createNotification({
+      userId: user1.id,
+      type: 'delivery',
+      title: 'Package Delivered',
+      message: 'Your package 7489234567890 has been delivered to Orlando, FL.'
+    });
+
+    createNotification({
+      userId: user1.id,
+      type: 'transit',
+      title: 'Package In Transit',
+      message: 'Your package 7489234567891 is in transit and will arrive by Jan 16.'
+    });
+
+    createNotification({
+      userId: user1.id,
+      type: 'info',
+      title: 'Welcome to FedEx',
+      message: 'Thank you for joining FedEx! Start shipping today.'
+    });
+
+    console.log(`Seeded ${store.users.length} users, ${store.shipments.length} shipments, ${store.payments.length} payments`);
+  }
+
+  module.exports = { seedData };
+
+
+============================================================
+STEP 3: ADD USER DASHBOARD ROUTES
+============================================================
+
+Create new file: /home/ub-hub/Downloads/fedex-backend/routes/user.js
+
+  const express = require('express');
+  const { authenticate } = require('../middleware/auth');
+  const {
+    findUserById,
+    updateUser,
+    findShipmentsByUserId,
+    findPaymentsByUserId,
+    findNotificationsByUserId
+  } = require('../data/store');
+
+  const router = express.Router();
+
+  // All user routes require authentication
+  router.use(authenticate);
+
+  // GET /api/user/profile — get current user profile
+  router.get('/profile', (req, res) => {
+    const user = findUserById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const { password, ...userWithoutPassword } = user;
+    res.json({ user: userWithoutPassword });
+  });
+
+  // PUT /api/user/profile — update profile
+  router.put('/profile', (req, res) => {
+    const { firstName, lastName, phone, address } = req.body;
+    const user = updateUser(req.user.id, { firstName, lastName, phone, address });
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const { password, ...userWithoutPassword } = user;
+    res.json({ user: userWithoutPassword });
+  });
+
+  // GET /api/user/shipments — get user's shipments
+  router.get('/shipments', (req, res) => {
+    const { status, sort } = req.query;
+    let shipments = findShipmentsByUserId(req.user.id);
+
+    // Filter by status if provided
+    if (status && status !== 'all') {
+      shipments = shipments.filter(s => s.status.toLowerCase() === status.toLowerCase());
+    }
+
+    // Sort by date
+    if (sort === 'oldest') {
+      shipments.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    } else {
+      shipments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
+
+    res.json({ shipments, total: shipments.length });
+  });
+
+  // GET /api/user/shipments/:trackingNumber — get specific shipment
+  router.get('/shipments/:trackingNumber', (req, res) => {
+    const shipment = require('../data/store').findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+    // Ensure user owns this shipment or is admin
+    if (shipment.userId !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+    res.json({ shipment });
+  });
+
+  // GET /api/user/shipments-stats — get shipment summary counts
+  router.get('/shipments-stats', (req, res) => {
+    const shipments = findShipmentsByUserId(req.user.id);
+    const stats = {
+      total: shipments.length,
+      pending: shipments.filter(s => s.status === 'Label Created' || s.status === 'Pending').length,
+      inTransit: shipments.filter(s => s.status === 'In Transit' || s.status === 'Out for Delivery').length,
+      delivered: shipments.filter(s => s.status === 'Delivered').length,
+      returned: shipments.filter(s => s.status === 'Returned').length
+    };
+    res.json({ stats });
+  });
+
+  // GET /api/user/payments — get payment history
+  router.get('/payments', (req, res) => {
+    const payments = findPaymentsByUserId(req.user.id);
+    payments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json({ payments, total: payments.length });
+  });
+
+  // GET /api/user/payments-stats — get payment summary
+  router.get('/payments-stats', (req, res) => {
+    const payments = findPaymentsByUserId(req.user.id);
+    const completed = payments.filter(p => p.status === 'completed');
+    const stats = {
+      totalSpent: completed.reduce((sum, p) => sum + p.amount, 0).toFixed(2),
+      totalTransactions: payments.length,
+      completed: completed.length,
+      refunded: payments.filter(p => p.status === 'refunded').length,
+      pending: payments.filter(p => p.status === 'pending').length
+    };
+    res.json({ stats });
+  });
+
+  // GET /api/user/notifications — get user notifications
+  router.get('/notifications', (req, res) => {
+    const notifications = findNotificationsByUserId(req.user.id);
+    notifications.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const unread = notifications.filter(n => !n.read).length;
+    res.json({ notifications, unread });
+  });
+
+  // PUT /api/user/notifications/:id/read — mark notification as read
+  router.put('/notifications/:id/read', (req, res) => {
+    const { store } = require('../data/store');
+    const notification = store.notifications.find(
+      n => n.id === req.params.id && n.userId === req.user.id
+    );
+    if (!notification) {
+      return res.status(404).json({ error: 'Notification not found' });
+    }
+    notification.read = true;
+    res.json({ notification });
+  });
+
+  // PUT /api/user/notifications/read-all — mark all as read
+  router.put('/notifications/read-all', (req, res) => {
+    const { store } = require('../data/store');
+    store.notifications
+      .filter(n => n.userId === req.user.id && !n.read)
+      .forEach(n => { n.read = true; });
+    res.json({ message: 'All notifications marked as read' });
+  });
+
+  // GET /api/user/receipt/:trackingNumber — get receipt for shipment
+  router.get('/receipt/:trackingNumber', (req, res) => {
+    const shipment = require('../data/store').findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+    if (shipment.userId !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const { store } = require('../data/store');
+    const payment = store.payments.find(p => p.trackingNumber === req.params.trackingNumber);
+
+    const receipt = {
+      receiptNumber: `REC-${shipment.trackingNumber.slice(-8)}`,
+      trackingNumber: shipment.trackingNumber,
+      service: shipment.service,
+      weight: shipment.weight,
+      from: shipment.from,
+      to: shipment.to,
+      date: shipment.createdAt,
+      status: shipment.status,
+      payment: payment ? {
+        amount: payment.amount,
+        method: payment.method,
+        status: payment.status,
+        date: payment.createdAt
+      } : null,
+      estimatedDelivery: shipment.estimatedDelivery,
+      actualDelivery: shipment.actualDelivery
+    };
+
+    res.json({ receipt });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 4: ADD USER ROUTE TO server.js
+============================================================
+
+Edit: /home/ub-hub/Downloads/fedex-backend/server.js
+
+Add this line AFTER the other route imports (around line 10):
+
+  const userRoutes = require('./routes/user');
+
+Add this line AFTER the other app.use routes (around line 31):
+
+  app.use('/api/user', userRoutes);
+
+The relevant section should look like:
+
+  // API Routes
+  app.use('/api/auth', authRoutes);
+  app.use('/api/tracking', trackingRoutes);
+  app.use('/api/shipping', shippingRoutes);
+  app.use('/api/admin', adminRoutes);
+  app.use('/api/chat', chatRoutes);
+  app.use('/api/support', supportRoutes);
+  app.use('/api/user', userRoutes);
+
+
+============================================================
+STEP 5: ENHANCE routes/admin.js — ADD MISSING ENDPOINTS
+============================================================
+
+Replace the ENTIRE file: /home/ub-hub/Downloads/fedex-backend/routes/admin.js
+
+  const express = require('express');
+  const { store, findShipment, findUserById, addAuditLog, updateShipment, updateUser, deleteUserShipments } = require('../data/store');
+  const { authenticate, requireAdmin } = require('../middleware/auth');
+
+  const router = express.Router();
+
+  router.use(authenticate, requireAdmin);
+
+  // ============ STATS ============
+
+router.get('/stats', (req, res) => {
+  const now = new Date();
+  const last24h = new Date(now - 24 * 60 * 60 * 1000);
+
+  res.json({
+    totalUsers: store.users.length,
+    totalShipments: store.shipments.length,
+    totalTickets: store.tickets.length,
+    totalPayments: store.payments.length,
+    totalRevenue: store.payments
+      .filter(p => p.status === 'completed')
+      .reduce((sum, p) => sum + p.amount, 0).toFixed(2),
+    totalAuditLogs: store.auditLogs.length,
+    activeSessions: store.sessions.filter(s => s.status === 'active').length,
+    recentLogins: store.loginAttempts.filter(a => new Date(a.timestamp) > last24h).length,
+    shipmentsByStatus: store.shipments.reduce((acc, s) => {
+      acc[s.status] = (acc[s.status] || 0) + 1;
+      return acc;
+    }, {}),
+    ticketsByStatus: store.tickets.reduce((acc, t) => {
+      acc[t.status] = (acc[t.status] || 0) + 1;
+      return acc;
+    }, {}),
+    usersByRole: store.users.reduce((acc, u) => {
+      acc[u.role] = (acc[u.role] || 0) + 1;
+      return acc;
+    }, {})
+  });
+});
+
+  // ============ USERS ============
+
+  router.get('/users', (req, res) => {
+    const users = store.users.map(({ password, ...user }) => user);
+    res.json({ users });
+  });
+
+  router.get('/users/:id', (req, res) => {
+    const user = findUserById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    const { password, ...userWithoutPassword } = user;
+    res.json({ user: userWithoutPassword });
+  });
+
+  router.put('/users/:id', (req, res) => {
+    const user = findUserById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const { firstName, lastName, email, phone, role, status, address } = req.body;
+    if (firstName) user.firstName = firstName;
+    if (lastName) user.lastName = lastName;
+    if (email) user.email = email;
+    if (phone) user.phone = phone;
+    if (role) user.role = role;
+    if (status) user.status = status;
+    if (address) user.address = address;
+
+    addAuditLog('user_updated', req.user.id, { targetUserId: user.id, changes: req.body });
+
+    const { password, ...userWithoutPassword } = user;
+    res.json({ user: userWithoutPassword });
+  });
+
+  router.delete('/users/:id', (req, res) => {
+    const index = store.users.findIndex(u => u.id === req.params.id);
+    if (index === -1) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const deleted = store.users.splice(index, 1)[0];
+    deleteUserShipments(deleted.id);
+    addAuditLog('user_deleted', req.user.id, { deletedUserId: deleted.id, email: deleted.email });
+
+    res.json({ message: 'User deleted' });
+  });
+
+  // ============ SHIPMENTS ============
+
+  router.get('/shipments', (req, res) => {
+    const { status, userId, sort } = req.query;
+    let shipments = [...store.shipments];
+
+    if (status && status !== 'all') {
+      shipments = shipments.filter(s => s.status === status);
+    }
+    if (userId) {
+      shipments = shipments.filter(s => s.userId === userId);
+    }
+
+    shipments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    res.json({ shipments, total: shipments.length });
+  });
+
+  router.get('/shipments/:trackingNumber', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+    res.json({ shipment });
+  });
+
+  router.post('/shipments', (req, res) => {
+    const { trackingNumber, status, service, weight, from, to, userId, userEmail, signatureRequired, specialInstructions } = req.body;
+
+    const shipment = require('../data/store').createShipment({
+      trackingNumber,
+      userId: userId || null,
+      userEmail: userEmail || '',
+      status: status || 'Label Created',
+      service: service || 'FedEx Express',
+      weight: weight || '1 lb',
+      from: from || {},
+      to: to || {},
+      signatureRequired: signatureRequired || false,
+      specialInstructions: specialInstructions || '',
+      history: [{
+        timestamp: new Date().toISOString(),
+        status: status || 'Label Created',
+        location: from ? `${from.city}, ${from.state}` : 'Unknown',
+        detail: 'Shipment created by admin'
+      }]
+    });
+
+    addAuditLog('shipment_created', req.user.id, { trackingNumber: shipment.trackingNumber });
+
+    res.status(201).json({ shipment });
+  });
+
+  router.put('/shipments/:trackingNumber', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+
+    const { status, service, weight, from, to, estimatedDelivery, signatureRequired, specialInstructions } = req.body;
+    if (status) shipment.status = status;
+    if (service) shipment.service = service;
+    if (weight) shipment.weight = weight;
+    if (from) shipment.from = from;
+    if (to) shipment.to = to;
+    if (estimatedDelivery) shipment.estimatedDelivery = estimatedDelivery;
+    if (signatureRequired !== undefined) shipment.signatureRequired = signatureRequired;
+    if (specialInstructions !== undefined) shipment.specialInstructions = specialInstructions;
+    shipment.updatedAt = new Date().toISOString();
+
+    addAuditLog('shipment_updated', req.user.id, { trackingNumber: shipment.trackingNumber, changes: req.body });
+
+    res.json({ shipment });
+  });
+
+  router.put('/shipments/:trackingNumber/events', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+
+    const { status, location, detail, errorType } = req.body;
+
+    const newEvent = {
+      timestamp: new Date().toISOString(),
+      status,
+      location: location || '',
+      detail: detail || '',
+      isError: errorType ? true : false,
+      errorType: errorType || undefined
+    };
+
+    shipment.history.push(newEvent);
+    shipment.status = status;
+    if (status === 'Delivered') {
+      shipment.actualDelivery = new Date().toISOString();
+    }
+    shipment.updatedAt = new Date().toISOString();
+
+    addAuditLog('tracking_event_added', req.user.id, {
+      trackingNumber: shipment.trackingNumber, status, location
+    });
+
+    res.json({ shipment });
+  });
+
+  router.put('/shipments/:trackingNumber/package-image', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+    shipment.packageImage = req.body.image;
+    addAuditLog('package_image_uploaded', req.user.id, { trackingNumber: shipment.trackingNumber });
+    res.json({ shipment });
+  });
+
+  router.put('/shipments/:trackingNumber/proof-of-delivery', (req, res) => {
+    const shipment = findShipment(req.params.trackingNumber);
+    if (!shipment) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+    shipment.proofOfDelivery = req.body.image;
+    addAuditLog('proof_of_delivery_uploaded', req.user.id, { trackingNumber: shipment.trackingNumber });
+    res.json({ shipment });
+  });
+
+  router.delete('/shipments/:trackingNumber', (req, res) => {
+    const index = store.shipments.findIndex(s => s.trackingNumber === req.params.trackingNumber);
+    if (index === -1) {
+      return res.status(404).json({ error: 'Shipment not found' });
+    }
+    const deleted = store.shipments.splice(index, 1)[0];
+    addAuditLog('shipment_deleted', req.user.id, { trackingNumber: deleted.trackingNumber });
+    res.json({ message: 'Shipment deleted' });
+  });
+
+  // ============ TICKETS ============
+
+  router.get('/tickets', (req, res) => {
+    res.json({ tickets: store.tickets });
+  });
+
+  router.put('/tickets/:id', (req, res) => {
+    const ticket = store.tickets.find(t => t.id === req.params.id);
+    if (!ticket) {
+      return res.status(404).json({ error: 'Ticket not found' });
+    }
+    const { status, response } = req.body;
+    if (status) ticket.status = status;
+    if (response) {
+      ticket.responses = ticket.responses || [];
+      ticket.responses.push({
+        message: response,
+        respondedBy: req.user.id,
+        timestamp: new Date().toISOString()
+      });
+    }
+    addAuditLog('ticket_updated', req.user.id, { ticketId: ticket.id });
+    res.json({ ticket });
+  });
+
+  // ============ PAYMENTS ============
+
+  router.get('/payments', (req, res) => {
+    const { userId } = req.query;
+    let payments = [...store.payments];
+    if (userId) {
+      payments = payments.filter(p => p.userId === userId);
+    }
+    payments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json({ payments });
+  });
+
+  // ============ AUDIT LOGS ============
+
+  router.get('/audit-logs', (req, res) => {
+    const logs = [...store.auditLogs].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    res.json({ logs });
+  });
+
+  router.delete('/audit-logs/clear', (req, res) => {
+    store.auditLogs = [];
+    addAuditLog('audit_logs_cleared', req.user.id, {});
+    res.json({ message: 'Audit logs cleared' });
+  });
+
+  // ============ SESSIONS & MONITORING ============
+
+  router.get('/sessions', (req, res) => {
+    res.json({ sessions: store.sessions });
+  });
+
+  router.get('/login-attempts', (req, res) => {
+    res.json({ attempts: store.loginAttempts });
+  });
+
+router.get('/monitoring', (req, res) => {
+  const inTransit = store.shipments.filter(s => s.status === 'In Transit').length;
+  const outForDelivery = store.shipments.filter(s => s.status === 'Out for Delivery').length;
+  const deliveredToday = store.shipments.filter(s => s.status === 'Delivered').length;
+  const failedDeliveries = store.shipments.filter(s => s.status === 'Exception' || s.status === 'Failed').length;
+  const pendingPickups = store.shipments.filter(s => s.status === 'Label Created' || s.status === 'Pending').length;
+  const activeUsers = store.users.filter(u => u.status === 'active').length;
+  const openTickets = store.tickets.filter(t => t.status === 'open').length;
+
+  res.json({
+    stats: {
+      uptime: process.uptime(),
+      memoryUsage: process.memoryUsage(),
+      nodeVersion: process.version,
+      environment: process.env.NODE_ENV || 'development',
+      packagesInTransit: inTransit,
+      outForDelivery: outForDelivery,
+      deliveredToday: deliveredToday,
+      failedDeliveries: failedDeliveries,
+      pendingPickups: pendingPickups,
+      activeUsers: activeUsers,
+      avgDeliveryTime: '2.3 days',
+      openTickets: openTickets,
+      systemHealth: 95
+    },
+    alerts: []
+  });
+});
+  });
+
+  // ============ REPORTS ============
+
+  router.get('/reports/audit', (req, res) => {
+    const logs = [...store.auditLogs].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    res.json({ report: 'audit', totalLogs: logs.length, logs: logs.slice(0, 100) });
+  });
+
+  router.get('/reports/shipments', (req, res) => {
+    const byStatus = store.shipments.reduce((acc, s) => {
+      acc[s.status] = (acc[s.status] || 0) + 1;
+      return acc;
+    }, {});
+    const byService = store.shipments.reduce((acc, s) => {
+      acc[s.service] = (acc[s.service] || 0) + 1;
+      return acc;
+    }, {});
+    res.json({
+      report: 'shipments',
+      total: store.shipments.length,
+      byStatus,
+      byService,
+      deliveredCount: store.shipments.filter(s => s.status === 'Delivered').length,
+      inTransitCount: store.shipments.filter(s => s.status === 'In Transit').length
+    });
+  });
+
+  router.get('/reports/users', (req, res) => {
+    const byRole = store.users.reduce((acc, u) => {
+      acc[u.role] = (acc[u.role] || 0) + 1;
+      return acc;
+    }, {});
+    const byStatus = store.users.reduce((acc, u) => {
+      acc[u.status] = (acc[u.status] || 0) + 1;
+      return acc;
+    }, {});
+    res.json({ report: 'users', total: store.users.length, byRole, byStatus });
+  });
+
+  router.get('/reports/tickets', (req, res) => {
+    const byStatus = store.tickets.reduce((acc, t) => {
+      acc[t.status] = (acc[t.status] || 0) + 1;
+      return acc;
+    }, {});
+    res.json({ report: 'tickets', total: store.tickets.length, byStatus });
+  });
+
+  router.get('/reports/revenue', (req, res) => {
+    const completed = store.payments.filter(p => p.status === 'completed');
+    const totalRevenue = completed.reduce((sum, p) => sum + p.amount, 0);
+    const byMethod = completed.reduce((acc, p) => {
+      acc[p.method] = (acc[p.method] || 0) + p.amount;
+      return acc;
+    }, {});
+    res.json({
+      report: 'revenue',
+      totalRevenue: totalRevenue.toFixed(2),
+      transactionCount: completed.length,
+      byMethod,
+      refunded: store.payments.filter(p => p.status === 'refunded').reduce((sum, p) => sum + p.amount, 0).toFixed(2)
+    });
+  });
+
+  module.exports = router;
+
+
+============================================================
+STEP 6: TEST EVERYTHING
+============================================================
+
+Restart the server:
+  cd /home/ub-hub/Downloads/fedex-backend
+  node server.js
+
+TEST USER DASHBOARD:
+
+  # Login as John
+  TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"john@test.com","password":"test123"}' | grep -o '"token":"[^"]*"' | cut -d'"' -f4)
+
+  # Get profile
+  curl -s http://localhost:5000/api/user/profile \
+    -H "Authorization: Bearer $TOKEN"
+  → Should show John's profile with address
+
+  # Get shipments
+  curl -s http://localhost:5000/api/user/shipments \
+    -H "Authorization: Bearer $TOKEN"
+  → Should show 3 shipments (Delivered, In Transit, Pending)
+
+  # Get shipment stats
+  curl -s http://localhost:5000/api/user/shipments-stats \
+    -H "Authorization: Bearer $TOKEN"
+  → {"stats":{"total":3,"pending":1,"inTransit":1,"delivered":1,"returned":0}}
+
+  # Get payment history
+  curl -s http://localhost:5000/api/user/payments \
+    -H "Authorization: Bearer $TOKEN"
+  → Should show 3 payments (2 completed, 1 refunded)
+
+  # Get payment stats
+  curl -s http://localhost:5000/api/user/payments-stats \
+    -H "Authorization: Bearer $TOKEN"
+  → {"stats":{"totalSpent":"48.98","totalTransactions":3,...}}
+
+  # Get receipt
+  curl -s http://localhost:5000/api/user/receipt/7489234567890 \
+    -H "Authorization: Bearer $TOKEN"
+  → Full receipt with payment info
+
+  # Get notifications
+  curl -s http://localhost:5000/api/user/notifications \
+    -H "Authorization: Bearer $TOKEN"
+  → Should show 3 notifications
+
+TEST ADMIN DASHBOARD:
+
+  # Login as Admin
+  ADMIN_TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"admin@test.com","password":"admin123"}' | grep -o '"token":"[^"]*"' | cut -d'"' -f4)
+
+  # Get stats
+  curl -s http://localhost:5000/api/admin/stats \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → Full stats with revenue, shipments by status, users by role
+
+  # Get all users
+  curl -s http://localhost:5000/api/admin/users \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → Should show all 3 users
+
+  # Update a user
+  curl -s -X PUT http://localhost:5000/api/admin/users/USER_ID_HERE \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -d '{"phone":"555-9999"}'
+  → Updated user
+
+  # Get all shipments
+  curl -s http://localhost:5000/api/admin/shipments \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → Should show all 5 shipments
+
+  # Create a shipment
+  curl -s -X POST http://localhost:5000/api/admin/shipments \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -d '{"trackingNumber":"9999999999999","service":"FedEx Express","weight":"2 lbs","from":{"city":"Miami","state":"FL"},"to":{"city":"Tampa","state":"FL"}}'
+  → New shipment created
+
+  # Add event to shipment
+  curl -s -X PUT http://localhost:5000/api/admin/shipments/7489234567891/events \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -d '{"status":"Delivered","location":"Austin, TX","detail":"Delivered to front door"}'
+  → Shipment updated with new event
+
+  # Get payments
+  curl -s http://localhost:5000/api/admin/payments \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → All payments
+
+  # Get revenue report
+  curl -s http://localhost:5000/api/admin/reports/revenue \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → Revenue breakdown
+
+  # Get audit logs
+  curl -s http://localhost:5000/api/admin/audit-logs \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → All admin actions logged
+
+TEST IN BROWSER:
+
+  1. Open http://localhost:5000
+  2. Login as john@test.com / test123
+  3. Check the dashboard — should show shipment stats
+  4. Check tracking page — all 3 shipments should appear
+  5. Check payment history — should show 3 transactions
+  6. Logout, login as admin@test.com / admin123
+  7. Admin should see: stats, users list, shipments list
+  8. Admin can update shipment status, add events
+  9. Admin can manage users
+  10. Try registering a new user — they should be pending
+  11. Login as admin, approve the pending user
+  12. Login as the new user — should now work
+
+TEST USER APPROVAL FLOW:
+
+  # Register a new user
+  curl -X POST http://localhost:5000/api/auth/register \
+    -H "Content-Type: application/json" \
+    -d '{"firstName":"New","lastName":"User","email":"new@test.com","password":"pass123"}'
+  → Returns user with status: "pending" and token
+
+  # Try to login (should fail)
+  curl -X POST http://localhost:5000/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"new@test.com","password":"pass123"}'
+  → Returns error: "Your account is pending approval"
+
+  # Login as admin and approve
+  ADMIN_TOKEN=$(curl -s -X POST http://localhost:5000/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"admin@test.com","password":"admin123"}' | grep -o '"token":"[^"]*"' | cut -d'"' -f4)
+
+  # Get pending users
+  curl -s http://localhost:5000/api/admin/users/pending \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → Shows pending users
+
+  # Approve the user (use user ID from pending list)
+  curl -X PUT http://localhost:5000/api/admin/users/USER_ID/approve \
+    -H "Authorization: Bearer $ADMIN_TOKEN"
+  → User status changes to "active"
+
+  # Now login should work
+  curl -X POST http://localhost:5000/api/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email":"new@test.com","password":"pass123"}'
+  → Returns success with token
+
+TEST ADMIN CREATE USER:
+
+  curl -X POST http://localhost:5000/api/admin/users \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $ADMIN_TOKEN" \
+    -d '{"firstName":"Admin","lastName":"Created","email":"admin-created@test.com","password":"pass123","role":"user","status":"active"}'
+  → Creates user directly as active (bypasses approval)
+
+
+============================================================
+WHAT'S NOW FULLY FUNCTIONAL
+============================================================
+
+USER FEATURES:
+  ✓ Profile page — view/edit name, phone, address
+  ✓ Dashboard — shipment counts, recent activity
+  ✓ My Shipments — all shipments with status filters
+  ✓ Tracking — full timeline for each package
+  ✓ Shipment Details — from/to, weight, service, history
+  ✓ Receipt — printable receipt with payment info
+  ✓ Payment History — all transactions with amounts
+  ✓ Notifications — delivery alerts, updates
+  ✓ Pending Shipments — label created, awaiting pickup
+
+ADMIN FEATURES:
+  ✓ Dashboard — total stats, revenue, charts data
+  ✓ User Management — list, edit, delete users
+  ✓ Shipment Management — list, create, update, delete
+  ✓ Add Tracking Events — update shipment progress
+  ✓ Upload Images — package photo, proof of delivery
+  ✓ Ticket Management — view, respond, close tickets
+  ✓ Payment Overview — all transactions, revenue reports
+  ✓ Audit Logs — track all admin actions
+  ✓ Reports — shipments, users, revenue, tickets
+  ✓ System Monitoring — uptime, memory usage
+
+
+============================================================

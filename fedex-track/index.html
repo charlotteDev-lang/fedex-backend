@@ -1,0 +1,36 @@
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FedEx - Shipping & Tracking</title>
+    
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#4D148C" />
+    <meta name="description" content="Ship, track packages, and manage your deliveries with FedEx" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="FedEx" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%234D148C' width='100' height='100'/><text x='50' y='70' font-size='60' fill='%23FF6600' text-anchor='middle' font-weight='bold'>FX</text></svg>" />
+    <link rel="shortcut icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%234D148C' width='100' height='100'/><text x='50' y='70' font-size='60' fill='%23FF6600' text-anchor='middle' font-weight='bold'>FX</text></svg>" />
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect fill='%234D148C' width='100' height='100'/><text x='50' y='70' font-size='60' fill='%23FF6600' text-anchor='middle' font-weight='bold'>FX</text></svg>" />
+    
+    <script>
+      // Single Page App redirect handling
+      (function() {
+        const redirect = sessionStorage.redirect;
+        delete sessionStorage.redirect;
+        if (redirect && redirect !== location.href) {
+          history.replaceState(null, null, redirect);
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-96XQeR4Y.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DpY9QKM4.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
